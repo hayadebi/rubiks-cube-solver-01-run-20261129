@@ -464,8 +464,8 @@ function phase2Heuristic(corner: number, edge: number, slicePerm: number): numbe
 // search is fully deterministic.
 // ---------------------------------------------------------------------------
 
-const NODE1_LIMIT = 25_000_000;
-const NODE2_LIMIT = 40_000_000;
+let NODE1_LIMIT = 25_000_000;
+let NODE2_LIMIT = 40_000_000;
 
 let nodes1 = 0;
 let nodes2 = 0;
@@ -621,7 +621,7 @@ function dfsPhase1(
 }
 
 /** Solves one cube; always returns a solution when one exists within caps. */
-function solveCube(origin: Cubie): number[] {
+function solveTwoPhase(origin: Cubie): number[] {
   nodes1 = 0;
   nodes2 = 0;
   budgetExceeded = false;
@@ -679,6 +679,59 @@ function solveCube(origin: Cubie): number[] {
     if (budgetExceeded) break;
   }
   return solver.best.length > 0 ? solver.best : firstSolution;
+}
+
+
+// ---------------------------------------------------------------------------
+// Inverse search. The inverse cube's two-phase decompositions differ from
+// the original's, so solving it too and inverting the resulting move
+// sequence (reverse order, quarter turns swapped) sometimes yields a
+// shorter solution for the same cube. Any candidate is verified against
+// the original cube before it is accepted.
+// ---------------------------------------------------------------------------
+
+function invertCube(c: Cubie): Cubie {
+  const inv = identityCubie();
+  const cpInv = new Array<number>(8);
+  for (let i = 0; i < 8; i++) cpInv[c.cp[i]] = i;
+  for (let i = 0; i < 8; i++) {
+    inv.cp[i] = cpInv[i];
+    const ori = c.co[cpInv[i]];
+    inv.co[i] = ori === 0 ? 0 : 3 - ori;
+  }
+  const epInv = new Array<number>(12);
+  for (let i = 0; i < 12; i++) epInv[c.ep[i]] = i;
+  for (let i = 0; i < 12; i++) {
+    inv.ep[i] = epInv[i];
+    inv.eo[i] = c.eo[epInv[i]];
+  }
+  return inv;
+}
+
+function invertMove(m: number): number {
+  const power = m % 3;
+  return m - power + (power === 1 ? 1 : power === 0 ? 2 : 0);
+}
+
+function solveCube(origin: Cubie): number[] {
+  NODE1_LIMIT = 22_000_000;
+  NODE2_LIMIT = 40_000_000;
+  let best = solveTwoPhase(origin);
+  if (best.length === 0 || best.length > 19) {
+    NODE1_LIMIT = 17_000_000;
+    NODE2_LIMIT = 25_000_000;
+    const invSolution = solveTwoPhase(invertCube(origin));
+    NODE1_LIMIT = 22_000_000;
+    NODE2_LIMIT = 40_000_000;
+    if (invSolution.length > 0) {
+      const candidate = invSolution.slice().reverse().map(invertMove);
+      const check = applyMoves(origin, candidate, candidate.length);
+      if (isSolved(check) && (best.length === 0 || candidate.length < best.length)) {
+        best = candidate;
+      }
+    }
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------------------
